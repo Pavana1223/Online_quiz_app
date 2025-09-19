@@ -1,0 +1,18 @@
+[
+  {
+    "id": "q1",
+    "question": "What is the capital of France?",
+    "category": "Geography",
+    "difficulty": "easy",
+    "correct_answer": "Paris",
+    "incorrect_answers": ["London", "Berlin", "Madrid"]
+  },
+  {
+    "id": "q2",
+    "question": "Which planet is known as the Red Planet?",
+    "category": "Science",
+    "difficulty": "easy",
+    "correct_answer": "Mars",
+    "incorrect_answers": ["Venus", "Jupiter", "Mercury"]
+  }
+]

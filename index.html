@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Quiz App — Demo</title>
+  <style>
+    :root{
+      --bg:#0b1220; --card:#071024; --muted:#9aa4b2; --accent:#60a5fa;
+      --correct:#16a34a; --wrong:#ef4444;
+    }
+    html,body{height:100%; margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(180deg,#041025,#081426); color:#e6eef6}
+    .wrap{max-width:860px;margin:32px auto;padding:18px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    h1{margin:0;font-size:1.25rem}
+    .meta{color:var(--muted);font-size:0.95rem}
+    main{margin-top:18px}
+    #question{font-size:1.05rem;padding:14px;background:rgba(255,255,255,0.02);border-radius:10px;border:1px solid rgba(255,255,255,0.03)}
+    #options{margin-top:12px; display:grid; gap:8px}
+    .option-btn{display:block;width:100%;padding:10px 12px;text-align:left;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;cursor:pointer;font-size:0.98rem}
+    .option-btn:hover{transform:translateY(-1px);transition:transform .08s}
+    .option-btn.correct{background:rgba(22,163,74,0.14);border-color:rgba(22,163,74,0.6);box-shadow:0 4px 10px rgba(22,163,74,0.08)}
+    .option-btn.wrong{background:rgba(239,68,68,0.12);border-color:rgba(239,68,68,0.6);box-shadow:0 4px 10px rgba(239,68,68,0.06)}
+    .option-btn:disabled{opacity:0.8;cursor:not-allowed}
+    footer{display:flex;justify-content:space-between;align-items:center;margin-top:16px;gap:12px}
+    #nextBtn{background:linear-gradient(90deg,var(--accent),#7dd3fc); color:#04263a; padding:8px 12px;border:none;border-radius:8px;cursor:pointer;font-weight:600}
+    #nextBtn[disabled]{opacity:0.6;cursor:not-allowed}
+    #timer{font-weight:700;color:var(--muted)}
+    .small{font-size:0.95rem;color:var(--muted)}
+    /* result modal */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(2,6,23,0.6);z-index:50}
+    .modal .card{width:min(720px,92%);background:var(--card);padding:20px;border-radius:12px}
+    .results-score{font-size:2.2rem;font-weight:700}
+    .row{display:flex;justify-content:space-between;gap:12px;align-items:center}
+    /* accessibility helper */
+    .visually-hidden{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+    /* low-time visual */
+    .time-low{color:#ffb454}
+  </style>
+</head>
+<body>
+  <div class="wrap" role="application" aria-label="Quiz app">
+    <header>
+      <div>
+        <h1>Quick Quiz — Demo</h1>
+        <div class="small">Practice with instant feedback</div>
+      </div>
+      <div class="meta">
+        <div id="progress">Question 0 / 0</div>
+        <div id="timer" aria-live="polite">00:00</div>
+      </div>
+    </header>
+
+    <main>
+      <div id="question">Loading...</div>
+      <div id="options" role="list" aria-label="Answer options"></div>
+    </main>
+
+    <footer>
+      <div class="small">Score: <span id="score">0</span></div>
+      <div style="margin-left:auto">
+        <button id="nextBtn" disabled>Next</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- results modal -->
+  <div id="resultsModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="small">Quiz completed</div>
+          <div class="results-score" id="finalScore">0 / 0</div>
+          <div class="small" id="finalPercent">0%</div>
+        </div>
+        <div>
+          <button id="retryBtn" style="margin-bottom:8px">Retry</button><br/>
+          <button id="closeResultsBtn">Close</button>
+        </div>
+      </div>
+
+      <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)" />
+      <div id="resultDetails" style="max-height:280px;overflow:auto"></div>
+    </div>
+  </div>
+
+  <!-- aria-live region for announcements -->
+  <div id="status" class="visually-hidden" aria-live="polite"></div>
+
+  <script>
+  (function(){
+    /* ===========================
+       Sample quiz data (local)
+       =========================== */
+    const sampleQuestions = [
+  { id: "q1", question: "What is the capital of France?", category: "Geography", difficulty: "easy", correct_answer: "Paris", incorrect_answers: ["London", "Berlin", "Madrid"] },
+  { id: "q2", question: "Which planet is known as the Red Planet?", category: "Science", difficulty: "easy", correct_answer: "Mars", incorrect_answers: ["Venus", "Jupiter", "Mercury"] },
+  { id: "q3", question: "Who wrote the play 'Romeo and Juliet'?", category: "Literature", difficulty: "medium", correct_answer: "William Shakespeare", incorrect_answers: ["Charles Dickens", "Jane Austen", "Mark Twain"] },
+  { id: "q4", question: "In computing, what does CPU stand for?", category: "Technology", difficulty: "easy", correct_answer: "Central Processing Unit", incorrect_answers: ["Central Print Unit", "Computer Processing Utility", "Control Program Unit"] },
+  { id: "q5", question: "What is the largest mammal in the world?", category: "Biology", difficulty: "easy", correct_answer: "Blue Whale", incorrect_answers: ["Elephant", "Giraffe", "Hippopotamus"] },
+  { id: "q6", question: "Which element has the chemical symbol 'O'?", category: "Chemistry", difficulty: "easy", correct_answer: "Oxygen", incorrect_answers: ["Gold", "Osmium", "Oganesson"] },
+  { id: "q7", question: "Which year did World War II end?", category: "History", difficulty: "medium", correct_answer: "1945", incorrect_answers: ["1939", "1940", "1950"] },
+  { id: "q8", question: "Which gas do plants absorb from the atmosphere?", category: "Biology", difficulty: "easy", correct_answer: "Carbon Dioxide", incorrect_answers: ["Oxygen", "Nitrogen", "Hydrogen"] },
+  { id: "q9", question: "What is the square root of 64?", category: "Mathematics", difficulty: "easy", correct_answer: "8", incorrect_answers: ["6", "7", "9"] },
+  { id: "q10", question: "In which country are the Pyramids of Giza located?", category: "Geography", difficulty: "easy", correct_answer: "Egypt", incorrect_answers: ["Mexico", "India", "Peru"] },
+  { id: "q11", question: "Which organ in the human body is responsible for pumping blood?", category: "Biology", difficulty: "easy", correct_answer: "Heart", incorrect_answers: ["Lungs", "Brain", "Kidneys"] },
+  { id: "q12", question: "Who painted the Mona Lisa?", category: "Art", difficulty: "medium", correct_answer: "Leonardo da Vinci", incorrect_answers: ["Michelangelo", "Vincent van Gogh", "Pablo Picasso"] },
+  { id: "q13", question: "What is the chemical formula for water?", category: "Chemistry", difficulty: "easy", correct_answer: "H2O", incorrect_answers: ["CO2", "NaCl", "O2"] },
+  { id: "q14", question: "Which planet is the largest in our solar system?", category: "Science", difficulty: "easy", correct_answer: "Jupiter", incorrect_answers: ["Saturn", "Neptune", "Earth"] },
+  { id: "q15", question: "What is the freezing point of water in Celsius?", category: "Science", difficulty: "easy", correct_answer: "0", incorrect_answers: ["-10", "32", "100"] },
+  { id: "q16", question: "Who was the first President of the United States?", category: "History", difficulty: "medium", correct_answer: "George Washington", incorrect_answers: ["Abraham Lincoln", "Thomas Jefferson", "John Adams"] },
+  { id: "q17", question: "Which is the smallest prime number?", category: "Mathematics", difficulty: "easy", correct_answer: "2", incorrect_answers: ["1", "3", "5"] },
+  { id: "q18", question: "What is the currency of Japan?", category: "Geography", difficulty: "easy", correct_answer: "Yen", incorrect_answers: ["Won", "Yuan", "Dollar"] },
+  { id: "q19", question: "Which language has the most native speakers worldwide?", category: "Language", difficulty: "medium", correct_answer: "Mandarin Chinese", incorrect_answers: ["English", "Spanish", "Hindi"] },
+  { id: "q20", question: "What is the tallest mountain in the world?", category: "Geography", difficulty: "medium", correct_answer: "Mount Everest", incorrect_answers: ["K2", "Kangchenjunga", "Makalu"] },
+  { id: "q21", question: "What is the hardest natural substance on Earth?", category: "Science", difficulty: "medium", correct_answer: "Diamond", incorrect_answers: ["Gold", "Iron", "Platinum"] },
+  { id: "q22", question: "Who developed the theory of relativity?", category: "Science", difficulty: "medium", correct_answer: "Albert Einstein", incorrect_answers: ["Isaac Newton", "Nikola Tesla", "Galileo Galilei"] },
+  { id: "q23", question: "What is the longest river in the world?", category: "Geography", difficulty: "medium", correct_answer: "Nile", incorrect_answers: ["Amazon", "Yangtze", "Mississippi"] },
+  { id: "q24", question: "Which is the fastest land animal?", category: "Biology", difficulty: "easy", correct_answer: "Cheetah", incorrect_answers: ["Lion", "Horse", "Tiger"] },
+  { id: "q25", question: "Which country is known as the Land of the Rising Sun?", category: "Geography", difficulty: "easy", correct_answer: "Japan", incorrect_answers: ["China", "Thailand", "Korea"] },
+  { id: "q26", question: "Who was the first man to walk on the Moon?", category: "History", difficulty: "medium", correct_answer: "Neil Armstrong", incorrect_answers: ["Buzz Aldrin", "Yuri Gagarin", "Michael Collins"] },
+  { id: "q27", question: "Which blood type is known as the universal donor?", category: "Biology", difficulty: "medium", correct_answer: "O Negative", incorrect_answers: ["O Positive", "AB Positive", "A Negative"] },
+  { id: "q28", question: "What is the largest desert in the world?", category: "Geography", difficulty: "medium", correct_answer: "Sahara", incorrect_answers: ["Gobi", "Kalahari", "Arabian"] },
+  { id: "q29", question: "What is the capital city of Australia?", category: "Geography", difficulty: "medium", correct_answer: "Canberra", incorrect_answers: ["Sydney", "Melbourne", "Perth"] },
+  { id: "q30", question: "Which instrument measures atmospheric pressure?", category: "Science", difficulty: "medium", correct_answer: "Barometer", incorrect_answers: ["Thermometer", "Hygrometer", "Altimeter"] },
+
+  { id: "q31", question: "Who is known as the father of computers?", category: "Technology", difficulty: "medium", correct_answer: "Charles Babbage", incorrect_answers: ["Alan Turing", "Bill Gates", "John von Neumann"] },
+  { id: "q32", question: "Which vitamin is produced when the human skin is exposed to sunlight?", category: "Biology", difficulty: "easy", correct_answer: "Vitamin D", incorrect_answers: ["Vitamin C", "Vitamin B12", "Vitamin A"] },
+  { id: "q33", question: "What is the capital of Canada?", category: "Geography", difficulty: "medium", correct_answer: "Ottawa", incorrect_answers: ["Toronto", "Vancouver", "Montreal"] },
+  { id: "q34", question: "Which continent is the Sahara Desert located in?", category: "Geography", difficulty: "easy", correct_answer: "Africa", incorrect_answers: ["Asia", "Australia", "South America"] },
+  { id: "q35", question: "Who was the Greek god of the sea?", category: "Mythology", difficulty: "medium", correct_answer: "Poseidon", incorrect_answers: ["Zeus", "Hades", "Apollo"] },
+  { id: "q36", question: "What is the speed of light in vacuum?", category: "Science", difficulty: "hard", correct_answer: "299,792 km/s", incorrect_answers: ["150,000 km/s", "1,000,000 km/s", "3,000 km/s"] },
+  { id: "q37", question: "Which is the smallest country in the world?", category: "Geography", difficulty: "easy", correct_answer: "Vatican City", incorrect_answers: ["Monaco", "San Marino", "Liechtenstein"] },
+  { id: "q38", question: "What is the main ingredient in guacamole?", category: "Food", difficulty: "easy", correct_answer: "Avocado", incorrect_answers: ["Tomato", "Cucumber", "Lettuce"] },
+  { id: "q39", question: "In which year did the Titanic sink?", category: "History", difficulty: "medium", correct_answer: "1912", incorrect_answers: ["1905", "1920", "1898"] },
+  { id: "q40", question: "What is the boiling point of water at sea level (Celsius)?", category: "Science", difficulty: "easy", correct_answer: "100", incorrect_answers: ["90", "80", "120"] },
+  { id: "q41", question: "Which instrument is used to measure earthquakes?", category: "Science", difficulty: "easy", correct_answer: "Seismograph", incorrect_answers: ["Barometer", "Thermometer", "Hygrometer"] },
+  { id: "q42", question: "Which country gifted the Statue of Liberty to the USA?", category: "History", difficulty: "medium", correct_answer: "France", incorrect_answers: ["England", "Spain", "Germany"] },
+  { id: "q43", question: "What is the largest ocean on Earth?", category: "Geography", difficulty: "easy", correct_answer: "Pacific Ocean", incorrect_answers: ["Atlantic Ocean", "Indian Ocean", "Arctic Ocean"] },
+  { id: "q44", question: "What is the national flower of India?", category: "Culture", difficulty: "easy", correct_answer: "Lotus", incorrect_answers: ["Rose", "Lily", "Marigold"] },
+  { id: "q45", question: "Which scientist discovered gravity?", category: "Science", difficulty: "easy", correct_answer: "Isaac Newton", incorrect_answers: ["Galileo Galilei", "Albert Einstein", "Johannes Kepler"] },
+  { id: "q46", question: "What is the capital of Italy?", category: "Geography", difficulty: "easy", correct_answer: "Rome", incorrect_answers: ["Milan", "Venice", "Florence"] },
+  { id: "q47", question: "Which programming language is primarily used for Android development?", category: "Technology", difficulty: "medium", correct_answer: "Java", incorrect_answers: ["Python", "C++", "Swift"] },
+  { id: "q48", question: "How many players are there in a soccer team on the field?", category: "Sports", difficulty: "easy", correct_answer: "11", incorrect_answers: ["10", "12", "9"] },
+  { id: "q49", question: "What is the currency of the United Kingdom?", category: "Geography", difficulty: "easy", correct_answer: "Pound Sterling", incorrect_answers: ["Euro", "Dollar", "Franc"] },
+  { id: "q50", question: "Which blood cells help our body fight infections?", category: "Biology", difficulty: "medium", correct_answer: "White Blood Cells", incorrect_answers: ["Red Blood Cells", "Platelets", "Plasma"] }
+];
+
+
+    /* ===========================
+       State & UI references
+       =========================== */
+    let state = { index: 0, score: 0, questions: [], answers: [] };
+    let timerInterval = null;
+    let remainingSeconds = 0;
+    const DEFAULT_TIME_PER_Q = 20;
+
+    const qEl = document.getElementById('question');
+    const optionsEl = document.getElementById('options');
+    const nextBtn = document.getElementById('nextBtn');
+    const progressEl = document.getElementById('progress');
+    const timerEl = document.getElementById('timer');
+    const scoreEl = document.getElementById('score');
+    const statusEl = document.getElementById('status');
+
+    const resultsModal = document.getElementById('resultsModal');
+    const finalScoreEl = document.getElementById('finalScore');
+    const finalPercentEl = document.getElementById('finalPercent');
+    const resultDetails = document.getElementById('resultDetails');
+    const retryBtn = document.getElementById('retryBtn');
+    const closeResultsBtn = document.getElementById('closeResultsBtn');
+
+    /* ===========================
+       Helpers (from steps 5)
+       =========================== */
+    function shuffle(arr){
+      const a = arr.slice();
+      for(let i=a.length-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+    function decodeHtml(html){
+      const t = document.createElement('textarea');
+      t.innerHTML = html;
+      return t.value;
+    }
+    function normalize(s){ return String(s || '').trim().toLowerCase(); }
+    function isSameAnswer(a,b){ return normalize(a) === normalize(b); }
+
+    /* ===========================
+       Step 6.2 — renderQuestion
+       =========================== */
+    function renderQuestion(questionObj){
+      progressEl.textContent = `Question ${state.index + 1} / ${state.questions.length}`;
+      qEl.textContent = decodeHtml(questionObj.question);
+      optionsEl.innerHTML = '';
+
+      const answers = shuffle([questionObj.correct_answer, ...questionObj.incorrect_answers]);
+
+      answers.forEach(ans => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'option-btn';
+        btn.textContent = decodeHtml(ans);
+        btn.dataset.value = ans;
+        btn.addEventListener('click', () => handleAnswerClick(ans, questionObj.correct_answer, btn));
+        optionsEl.appendChild(btn);
+      });
+
+      // start timer for this question
+      startTimer(questionObj.time_limit || DEFAULT_TIME_PER_Q);
+
+      // disable next until an answer or time-up
+      nextBtn.disabled = true;
+
+      // update score display
+      scoreEl.textContent = state.score;
+    }
+
+    /* ===========================
+       Step 6.3 — handleAnswerClick
+       =========================== */
+    function handleAnswerClick(selected, correct, btn){
+      // stop timer
+      clearInterval(timerInterval);
+
+      // disable all options
+      document.querySelectorAll('.option-btn').forEach(b => { b.disabled = true; });
+
+      const correctFlag = isSameAnswer(selected, correct);
+      if (correctFlag) {
+        btn.classList.add('correct');
+        state.score += (state.questions[state.index].points || 1);
+        announce('Correct');
+      } else {
+        btn.classList.add('wrong');
+        const allBtns = Array.from(document.querySelectorAll('.option-btn'));
+        const correctBtn = allBtns.find(b => isSameAnswer(b.textContent, correct));
+        if(correctBtn) correctBtn.classList.add('correct');
+        announce('Incorrect. Correct answer: ' + decodeHtml(correct));
+      }
+
+      // record answer for review
+      const q = state.questions[state.index];
+      state.answers.push({
+        questionId: q.id || ('q' + state.index),
+        question: q.question,
+        selected: selected,
+        correct: q.correct_answer,
+        isCorrect: correctFlag,
+        timeTaken: (q.time_limit || DEFAULT_TIME_PER_Q) - remainingSeconds,
+        points: correctFlag ? (q.points || 1) : 0
+      });
+
+      // enable next
+      nextBtn.disabled = false;
+      scoreEl.textContent = state.score;
+    }
+
+    /* ===========================
+       Step 7.1 — startTimer
+       Step 7.2 — updateTimerUI
+       Step 7.3 — onTimeUp
+       =========================== */
+    function startTimer(seconds){
+      clearInterval(timerInterval);
+      remainingSeconds = seconds;
+      updateTimerUI(remainingSeconds);
+      timerInterval = setInterval(() => {
+        remainingSeconds--;
+        updateTimerUI(remainingSeconds);
+        if (remainingSeconds <= 0) {
+          clearInterval(timerInterval);
+          onTimeUp();
+        }
+      }, 1000);
+    }
+
+    function updateTimerUI(sec){
+      timerEl.textContent = `00:${String(Math.max(0,sec)).padStart(2,'0')}`;
+      if (sec <= 5) timerEl.classList.add('time-low'); else timerEl.classList.remove('time-low');
+    }
+
+    function onTimeUp(){
+      // disable options
+      document.querySelectorAll('.option-btn').forEach(b => b.disabled = true);
+
+      // highlight correct
+      const q = state.questions[state.index];
+      const all = Array.from(document.querySelectorAll('.option-btn'));
+      const correctBtn = all.find(b => isSameAnswer(b.textContent, q.correct_answer));
+      if (correctBtn) correctBtn.classList.add('correct');
+
+      // record as wrong/unanswered
+      state.answers.push({
+        questionId: q.id || ('q' + state.index),
+        question: q.question,
+        selected: null,
+        correct: q.correct_answer,
+        isCorrect: false,
+        timeTaken: q.time_limit || DEFAULT_TIME_PER_Q,
+        points: 0
+      });
+
+      announce('Time is up');
+      nextBtn.disabled = false;
+    }
+
+    /* ===========================
+       Step 8.1 — updateScoreUI
+       Step 8.2 — showToast / announce
+       =========================== */
+    function updateScoreUI(){
+      scoreEl.textContent = state.score;
+      progressEl.textContent = `Question ${state.index + 1} / ${state.questions.length}`;
+    }
+
+    function announce(msg){
+      // for screen readers and quick feedback
+      if (statusEl) statusEl.textContent = msg;
+      // optionally show a small toast — for demo we do a console log
+      console.log('announce:', msg);
+    }
+
+    /* ===========================
+       Navigation wiring (Next)
+       =========================== */
+    nextBtn.addEventListener('click', () => {
+      updateScoreUI();
+      if (state.index < state.questions.length - 1) {
+        state.index += 1;
+        renderQuestion(state.questions[state.index]);
+      } else {
+        // finished
+        clearInterval(timerInterval);
+        showResults();
+      }
+    });
+
+    /* ===========================
+       Results UI
+       =========================== */
+    function showResults(){
+      const totalPointsAvailable = state.questions.reduce((s,q)=>s+(q.points||1),0);
+      const earned = state.score;
+      const percent = Math.round((earned / totalPointsAvailable) * 100);
+      finalScoreEl.textContent = `${earned} / ${totalPointsAvailable}`;
+      finalPercentEl.textContent = `${percent}%`;
+
+      // build details list
+      resultDetails.innerHTML = '';
+      state.answers.forEach((a, i) => {
+        const wrap = document.createElement('div');
+        wrap.style.padding = '8px 0';
+        wrap.style.borderBottom = '1px dashed rgba(255,255,255,0.03)';
+        wrap.innerHTML = `
+          <div style="font-weight:700">${i+1}. ${decodeHtml(a.question)}</div>
+          <div class="small">Your answer: ${a.selected ? decodeHtml(a.selected) : '<em>— no answer —</em>'} &nbsp; ${a.isCorrect ? '<strong style="color:var(--correct)">✓</strong>' : '<strong style="color:var(--wrong)">✕</strong>'}</div>
+          <div class="small">Correct: ${decodeHtml(a.correct)}</div>
+        `;
+        resultDetails.appendChild(wrap);
+      });
+
+      // show modal
+      resultsModal.style.display = 'flex';
+      resultsModal.setAttribute('aria-hidden', 'false');
+    }
+
+    retryBtn.addEventListener('click', () => {
+      resultsModal.style.display = 'none';
+      resultsModal.setAttribute('aria-hidden', 'true');
+      startQuiz(sampleReload=true);
+    });
+    closeResultsBtn.addEventListener('click', () => {
+      resultsModal.style.display = 'none';
+      resultsModal.setAttribute('aria-hidden', 'true');
+    });
+
+    /* ===========================
+       Start / load quiz
+       =========================== */
+    function startQuiz(sampleReload=false){
+      // For demo we use the sampleQuestions. In a real app you would fetch or load from file.
+      // Optionally shuffle question order each run:
+      state.questions = shuffle(sampleQuestions.slice());
+      if(sampleReload){ /* leave index zero */ }
+      state.index = 0;
+      state.score = 0;
+      state.answers = [];
+      renderQuestion(state.questions[0]);
+    }
+
+    // start automatically on load
+    window.addEventListener('load', () => startQuiz());
+  })();
+  </script>
+</body>
+</html>
